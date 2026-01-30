@@ -1,0 +1,344 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Spelling Scramble</title>
+  <style>
+    html,body{height:100%;margin:0;background:#0b1020;color:#e8eefc;font-family:system-ui,Arial}
+    .wrap{max-width:980px;margin:0 auto;padding:14px}
+    .top{display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between}
+    .pill{padding:8px 12px;border:1px solid rgba(255,255,255,.18);border-radius:999px;background:rgba(255,255,255,.06)}
+    .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+    button{
+      padding:10px 14px;border-radius:12px;border:1px solid rgba(255,255,255,.18);
+      background:rgba(255,255,255,.08);color:#e8eefc;cursor:pointer;font-size:16px
+    }
+    button:hover{background:rgba(255,255,255,.12)}
+    select{
+      padding:8px 10px;border-radius:10px;border:1px solid rgba(255,255,255,.2);
+      background:rgba(255,255,255,.06);color:#e8eefc
+    }
+    .panel{
+      margin-top:12px;padding:14px;border-radius:16px;border:2px solid rgba(255,255,255,.12);
+      background:rgba(255,255,255,.03)
+    }
+    .big{font-size:34px;font-weight:900;letter-spacing:1px;text-align:center}
+    .sub{opacity:.85;text-align:center;margin-top:6px}
+    .letters{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:14px}
+    .tile{
+      min-width:52px;min-height:52px;border-radius:14px;border:1px solid rgba(255,255,255,.2);
+      background:rgba(255,255,255,.07);display:grid;place-items:center;
+      font-size:26px;font-weight:900;cursor:pointer;user-select:none;
+      transition:transform .08s ease, background .12s ease
+    }
+    .tile:hover{background:rgba(255,255,255,.12);transform:translateY(-1px)}
+    .tile.used{opacity:.35;cursor:default;transform:none}
+    .answerRow{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:16px}
+    .slot{
+      min-width:46px;min-height:52px;border-radius:14px;border:1px dashed rgba(255,255,255,.25);
+      display:grid;place-items:center;font-size:26px;font-weight:900;background:rgba(0,0,0,.12)
+    }
+    .controls{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:14px}
+    input[type="text"]{
+      width:min(420px, 92vw);padding:12px 14px;border-radius:12px;border:1px solid rgba(255,255,255,.2);
+      background:rgba(255,255,255,.06);color:#e8eefc;font-size:18px
+    }
+    .msg{margin-top:12px;text-align:center;font-weight:700}
+    .good{color:rgba(170,255,200,0.95)}
+    .bad{color:rgba(255,170,170,0.95)}
+    .hint{opacity:.8;font-size:14px;text-align:center;margin-top:8px;line-height:1.35}
+    .kbd{padding:2px 6px;border-radius:6px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.08)}
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <div class="pill">Mode:
+      <select id="mode">
+        <option value="practice" selected>Practice (no timer)</option>
+        <option value="timed">Timed (60 seconds)</option>
+      </select>
+    </div>
+
+    <div class="row">
+      <div class="pill">Time: <span id="time">—</span></div>
+      <div class="pill">Score: <span id="score">0</span> • Streak: <span id="streak">0</span> • Best: <span id="best">0</span></div>
+      <button id="newWord">New Word</button>
+      <button id="restart">Restart</button>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="big" id="scramble">SCRAMBLE</div>
+    <div class="sub">Build the word by clicking letters in order.</div>
+
+    <div class="letters" id="letters"></div>
+
+    <div class="answerRow" id="answerRow"></div>
+
+    <div class="controls">
+      <button id="back">Backspace</button>
+      <button id="clear">Clear</button>
+    </div>
+
+    <div class="hint">
+      You can also type the word and press <span class="kbd">Enter</span>:
+      <div style="margin-top:8px;display:flex;justify-content:center;">
+        <input id="typeBox" type="text" placeholder="Type here (optional)"/>
+      </div>
+    </div>
+
+    <div class="msg" id="msg"></div>
+  </div>
+</div>
+
+<script>
+(() => {
+  // 3rd grade-ish word list (easy to swap / expand)
+  const WORDS = [
+    "because","friend","people","around","before","animal","minute","family","school","answer",
+    "number","picture","summer","winter","carpet","market","planet","wonder","bridge","yellow",
+    "better","bright","strong","circle","garden","purple","little","always","between","country",
+    "though","caught","careful","problem","finally","outside","together","subject","another","thought",
+    "different","important","favorite","remember","surprise","mountain","question","sentence","practice"
+  ];
+
+  const modeSel = document.getElementById("mode");
+  const timeEl = document.getElementById("time");
+  const scoreEl = document.getElementById("score");
+  const streakEl = document.getElementById("streak");
+  const bestEl = document.getElementById("best");
+  const newBtn = document.getElementById("newWord");
+  const restartBtn = document.getElementById("restart");
+
+  const scrambleEl = document.getElementById("scramble");
+  const lettersEl = document.getElementById("letters");
+  const answerRowEl = document.getElementById("answerRow");
+  const msgEl = document.getElementById("msg");
+  const backBtn = document.getElementById("back");
+  const clearBtn = document.getElementById("clear");
+  const typeBox = document.getElementById("typeBox");
+
+  let running = false;
+  let timeLeft = 60;
+  let score = 0;
+  let streak = 0;
+  let best = Number(localStorage.getItem("scramble_best") || 0);
+  bestEl.textContent = best;
+
+  let target = "";
+  let tiles = []; // {ch, used, el}
+  let built = []; // chars
+
+  function rand(min,max){ return Math.random()*(max-min)+min; }
+  function shuffle(arr){
+    for(let i=arr.length-1;i>0;i--){
+      const j = Math.floor(Math.random()*(i+1));
+      [arr[i],arr[j]]=[arr[j],arr[i]];
+    }
+    return arr;
+  }
+
+  function setMsg(text, kind="") {
+    msgEl.textContent = text;
+    msgEl.className = "msg " + kind;
+  }
+
+  function updateHUD() {
+    scoreEl.textContent = String(score);
+    streakEl.textContent = String(streak);
+    bestEl.textContent = String(best);
+    timeEl.textContent = modeSel.value === "timed" ? String(Math.ceil(timeLeft)) + "s" : "—";
+  }
+
+  function pickWord() {
+    target = WORDS[Math.floor(Math.random()*WORDS.length)].toUpperCase();
+  }
+
+  function scrambleWord(word) {
+    // shuffle until it's not identical (try a few times)
+    const chars = word.split("");
+    for (let tries=0; tries<20; tries++){
+      const s = shuffle([...chars]).join("");
+      if (s !== word) return s;
+    }
+    return shuffle(chars).join("");
+  }
+
+  function renderSlots() {
+    answerRowEl.innerHTML = "";
+    for (let i=0;i<target.length;i++){
+      const div = document.createElement("div");
+      div.className = "slot";
+      div.textContent = built[i] || "";
+      answerRowEl.appendChild(div);
+    }
+  }
+
+  function renderTiles(scrambled) {
+    lettersEl.innerHTML = "";
+    tiles = scrambled.split("").map((ch, idx) => {
+      const el = document.createElement("div");
+      el.className = "tile";
+      el.textContent = ch;
+      el.addEventListener("click", () => onTileClick(idx));
+      lettersEl.appendChild(el);
+      return { ch, used:false, el };
+    });
+  }
+
+  function onTileClick(idx) {
+    if (!running && modeSel.value === "timed") {
+      setMsg("Press Restart to start the timer mode.", "bad");
+      return;
+    }
+    const t = tiles[idx];
+    if (t.used) return;
+    if (built.length >= target.length) return;
+
+    t.used = true;
+    t.el.classList.add("used");
+    built.push(t.ch);
+    renderSlots();
+
+    if (built.length === target.length) checkBuilt();
+  }
+
+  function backspace() {
+    if (built.length === 0) return;
+    // find last used tile matching last char that is currently used and free it
+    const lastChar = built[built.length - 1];
+    // free the *last* used tile with that char
+    for (let i = tiles.length - 1; i >= 0; i--) {
+      if (tiles[i].used && tiles[i].ch === lastChar) {
+        tiles[i].used = false;
+        tiles[i].el.classList.remove("used");
+        break;
+      }
+    }
+    built.pop();
+    renderSlots();
+  }
+
+  function clearBuilt() {
+    built = [];
+    for (const t of tiles) {
+      t.used = false;
+      t.el.classList.remove("used");
+    }
+    renderSlots();
+    setMsg("");
+  }
+
+  function award(points) {
+    score += points;
+    streak += 1;
+    if (score > best) {
+      best = score;
+      localStorage.setItem("scramble_best", String(best));
+    }
+    updateHUD();
+  }
+
+  function punish() {
+    streak = 0;
+    score = Math.max(0, score - 2);
+    updateHUD();
+  }
+
+  function newWord() {
+    pickWord();
+    const scrambled = scrambleWord(target);
+    scrambleEl.textContent = scrambled;
+    built = [];
+    renderTiles(scrambled);
+    renderSlots();
+    typeBox.value = "";
+    setMsg("Spell the word!", "");
+  }
+
+  function checkBuilt() {
+    const attempt = built.join("");
+    if (attempt === target) {
+      setMsg("Correct! ✅", "good");
+      award(10);
+      setTimeout(newWord, 650);
+    } else {
+      setMsg("Oops — try again.", "bad");
+      punish();
+      // Keep word, just reset attempt
+      setTimeout(clearBuilt, 450);
+    }
+  }
+
+  function checkTyped() {
+    const attempt = (typeBox.value || "").trim().toUpperCase();
+    if (!attempt) return;
+
+    if (attempt === target) {
+      setMsg("Correct! ✅", "good");
+      award(10);
+      setTimeout(newWord, 650);
+    } else {
+      setMsg("Not quite — try again.", "bad");
+      punish();
+      typeBox.select();
+    }
+  }
+
+  // Timer loop (only used in timed mode)
+  let last = performance.now();
+  function tick(now) {
+    const dt = Math.min(0.05, (now - last)/1000);
+    last = now;
+
+    if (modeSel.value === "timed" && running) {
+      timeLeft = Math.max(0, timeLeft - dt);
+      if (timeLeft <= 0) {
+        running = false;
+        setMsg("Time! Hit Restart to play again.", "bad");
+      }
+      updateHUD();
+    }
+    requestAnimationFrame(tick);
+  }
+
+  function restart() {
+    score = 0;
+    streak = 0;
+    timeLeft = 60;
+    running = (modeSel.value === "timed"); // timed starts running
+    updateHUD();
+    newWord();
+    setMsg(modeSel.value === "timed" ? "Go! Spell as many as you can!" : "Practice mode — no timer.", "");
+    typeBox.focus();
+  }
+
+  // Events
+  newBtn.addEventListener("click", newWord);
+  restartBtn.addEventListener("click", restart);
+  backBtn.addEventListener("click", backspace);
+  clearBtn.addEventListener("click", clearBuilt);
+
+  modeSel.addEventListener("change", () => {
+    // switching modes keeps the current word, but resets timer state
+    running = false;
+    timeLeft = 60;
+    updateHUD();
+    setMsg(modeSel.value === "timed" ? "Timed mode selected. Press Restart to begin." : "Practice mode selected.", "");
+  });
+
+  typeBox.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") checkTyped();
+  });
+
+  // Start
+  updateHUD();
+  newWord();
+  setMsg("Practice mode — no timer. Switch to Timed mode if you want.", "");
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>
